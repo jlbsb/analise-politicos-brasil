@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local research data (may include personal identifiers or documents)
+data/raw/
+data/processed/
+reports/
