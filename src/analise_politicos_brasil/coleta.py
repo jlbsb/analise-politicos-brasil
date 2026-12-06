@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import time
 import zipfile
 from pathlib import Path
@@ -12,8 +13,22 @@ import requests
 
 SICONFI_BASE_URL = "https://apidatalake.tesouro.gov.br/ords/cdwhprd/siconfi/tt"
 CEAP_CSV_ZIP_URL = "https://www.camara.leg.br/cotas/Ano-{year}.csv.zip"
+SENADO_CEAPS_CSV_URL = (
+    "https://adm.senado.gov.br/adm-dadosabertos/"
+    "api/v1/senadores/despesas_ceaps/{year}/csv"
+)
 SICONFI_PAGE_SIZE = 5000
 SICONFI_MIN_REQUEST_INTERVAL_SECONDS = 1.05
+SENADO_CEAPS_REQUIRED_COLUMNS = {
+    "ID",
+    "ANO",
+    "MÊS",
+    "COD_SENADOR",
+    "TIPO_DOCUMENTO",
+    "TIPO_DESPESA",
+    "DATA",
+    "VALOR_REEMBOLSADO",
+}
 
 
 def _validate_siconfi_page(payload: Any) -> tuple[list[dict[str, Any]], bool, int, int]:
@@ -116,6 +131,51 @@ def download_camara_ceap(year: int, output_dir: Path) -> Path:
         with zipfile.ZipFile(partial_path) as archive:
             if not any(name.lower().endswith(".csv") for name in archive.namelist()):
                 raise ValueError(f"O ZIP da CEAP de {year} não contém arquivo CSV.")
+
+        partial_path.replace(output_path)
+        complete = True
+        return output_path
+    finally:
+        if not complete:
+            partial_path.unlink(missing_ok=True)
+
+
+def download_senado_ceaps(year: int, output_dir: Path) -> Path:
+    """Baixa e valida o CSV anual da CEAPS, mantendo-o apenas em dados brutos."""
+    if year < 2008:
+        raise ValueError("A API CEAPS não disponibiliza arquivos anteriores a 2008.")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / f"ceaps_{year}.csv"
+    partial_path = output_path.with_suffix(output_path.suffix + ".part")
+    complete = False
+
+    try:
+        with requests.get(
+            SENADO_CEAPS_CSV_URL.format(year=year),
+            stream=True,
+            timeout=(30, 180),
+        ) as response:
+            response.raise_for_status()
+            with partial_path.open("wb") as output_file:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        output_file.write(chunk)
+
+        with partial_path.open("r", encoding="utf-8-sig", newline="") as source:
+            reader = csv.reader(source, delimiter=";")
+            try:
+                header = next(reader)
+            except StopIteration as error:
+                raise ValueError(f"O CSV da CEAPS de {year} está vazio.") from error
+            missing_columns = SENADO_CEAPS_REQUIRED_COLUMNS - set(header)
+            if missing_columns:
+                raise ValueError(
+                    f"Esquema inesperado no CSV da CEAPS de {year}; "
+                    f"colunas ausentes: {sorted(missing_columns)}"
+                )
+            if next(reader, None) is None:
+                raise ValueError(f"O CSV da CEAPS de {year} não contém registros.")
 
         partial_path.replace(output_path)
         complete = True

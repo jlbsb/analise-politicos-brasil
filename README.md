@@ -13,7 +13,7 @@ O projeto mantém essas análises separadas:
 1. **Governos e execução orçamentária:** SICONFI/STN, com relatórios fiscais
    comparáveis entre entes e séries detalhadas por ente.
 2. **Despesas parlamentares individuais:** CEAP da Câmara e, numa etapa
-   posterior, CEAPS do Senado. São cotas e reembolsos legislativos, não o gasto
+   separada, CEAPS do Senado. São cotas e reembolsos legislativos, não o gasto
    total do mandato nem o orçamento do Poder Legislativo.
 
 O recorte definido é a série histórica disponível em cada fonte. As séries
@@ -31,7 +31,7 @@ monetária. O dicionário das fontes, limitações e links oficiais está em
 |---|---|---|
 | Como os entes executam o orçamento? | [SICONFI / STN](https://apidatalake.tesouro.gov.br/docs/siconfi/) | RREO, inclusive despesa por função e valores empenhados/liquidados; exige consulta por ente e respeita limite de requisições. |
 | Quanto foi declarado na cota parlamentar da Câmara? | [Dados Abertos da Câmara — CEAP](https://dadosabertos.camara.leg.br/swagger/api.html) | Arquivos anuais de despesas desde 2008, atualizados diariamente. |
-| E os senadores? | [Transparência do Senado — Dados Abertos](https://www12.senado.leg.br/transparencia/dados-abertos-transparencia) | CEAPS é uma fonte distinta; formato e ingestão serão tratados em etapa própria. |
+| E os senadores? | [Transparência do Senado — Dados Abertos](https://www12.senado.leg.br/transparencia/dados-abertos-transparencia) | CEAPS em CSV anual desde 2008, via API administrativa; trilha separada da CEAP. |
 | Como detalhar despesas federais por documento? | [Portal da Transparência — API](https://portaldatransparencia.gov.br/api-de-dados) | Apenas âmbito federal; requer chave de API. Complementa, não substitui, o SICONFI. |
 
 ## Preparação
@@ -59,6 +59,12 @@ Baixe o arquivo anual da CEAP da Câmara (exemplo: 2024):
 python -m analise_politicos_brasil.cli camara-ceap --year 2024
 ```
 
+Baixe as despesas CEAPS do Senado (exemplo: 2024):
+
+```powershell
+python -m analise_politicos_brasil.cli senado-ceaps --year 2024
+```
+
 As respostas são salvas em `data/raw/`. Esse diretório é ignorado pelo Git:
 arquivos oficiais podem conter identificadores pessoais e não devem ser
 publicados junto com o código.
@@ -67,13 +73,37 @@ Gere resumos agregados a partir dos arquivos locais:
 
 ```powershell
 python -m analise_politicos_brasil.cli resumo-ceap --year 2024 --by numAno,numMes,txtDescricao
+python -m analise_politicos_brasil.cli resumo-senado-ceaps --year 2024 --by ANO,MÊS,TIPO_DESPESA
 python -m analise_politicos_brasil.cli resumo-siconfi-rreo --entity 3550308 --year 2023 --period 6
 ```
 
 Os resultados vão para `data/processed/`, também ignorado pelo Git. Os resumos
-da CEAP não incluem CPF/CNPJ e não calculam “líquido menos restituições”,
-porque registros relacionados precisam ser analisados antes de qualquer
-compensação.
+da CEAP não incluem CPF/CNPJ; os da CEAPS excluem fornecedor, CPF/CNPJ e
+número de documento. Nenhum deles calcula compensações automáticas: a CEAPS
+expõe o valor reembolsado, mas não campos explícitos de glosa ou restituição.
+
+## Dashboard descritivo
+
+Instale as dependências do projeto e gere os resumos agregados das fontes
+coletadas. Em seguida, inicie o painel local:
+
+```powershell
+python -m pip install -e .
+python -m analise_politicos_brasil.cli resumo-ceap --year 2024 --by numAno,numMes,txtDescricao
+python -m analise_politicos_brasil.cli resumo-senado-ceaps --year 2024 --by ANO,MÊS,TIPO_DESPESA
+python -m analise_politicos_brasil.cli resumo-siconfi-rreo --entity 3550308 --year 2023 --period 6
+streamlit run src/analise_politicos_brasil/dashboard.py
+```
+
+O dashboard lê os arquivos agregados de `data/processed/` para os gráficos e
+mostra CEAP, CEAPS e RREO em seções distintas. A aba de qualidade também
+audita os arquivos brutos locais usando leitores que descartam campos de
+fornecedores, documentos e identificadores pessoais. As fontes têm conceitos
+e períodos diferentes; os valores não são somados entre si. O painel reflete
+apenas os resumos locais disponíveis, sem ajuste por IPCA ou cálculo per capita.
+Inclui detalhamento mensal com variação e participação anual, categorias,
+comparação entre empenho e liquidação, linhas de totalização intraorçamentária
+e auditorias de campos ausentes, IDs repetidos e divergências financeiras.
 
 ## Testes
 
@@ -86,8 +116,9 @@ python -m unittest discover -s tests
 - Inventariar a cobertura histórica por fonte, ente e ano; documentar não
   entrega, retificação e diferenças entre União, estados e municípios.
 - Expandir ingestão orçamentária nacional respeitando o limite da API SICONFI.
-- Ingerir CEAP e CEAPS em tabelas separadas, com validação de glosas,
-  restituições, cancelamentos, duplicidades e mudanças de campos.
+- Expandir a auditoria histórica de CEAP e CEAPS para identificar cancelamentos,
+  restituições e mudanças de campos sem presumir que os regimes são equivalentes.
+- Completar o inventário de cobertura SICONFI por ente, exercício e entrega.
 - Vincular códigos de entes e parlamentares a cadastros históricos, sem usar
   nome como identificador único.
 - Construir tabelas e gráficos descritivos, indicadores per capita e séries

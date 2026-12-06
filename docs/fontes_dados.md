@@ -67,12 +67,32 @@ examinadas antes de definir indicadores finais.
 ## 3. Despesas parlamentares do Senado: CEAPS
 
 - [Portal de Dados Abertos da Transparência do Senado](https://www12.senado.leg.br/transparencia/dados-abertos-transparencia)
+- [OpenAPI dos Dados Abertos Administrativos](https://adm.senado.gov.br/adm-dadosabertos/v3/api-docs)
+- [CSV anual CEAPS 2024](https://adm.senado.gov.br/adm-dadosabertos/api/v1/senadores/despesas_ceaps/2024/csv) (substituir o ano)
 
 A CEAPS é a fonte oficial para despesas cobertas pela cota de exercício da
 atividade parlamentar de senadores. É uma base e um regime distintos da CEAP
-da Câmara. Confirmar no portal o formato, os campos e a disponibilidade
-histórica no momento da ingestão; não concatenar os arquivos sem antes
-harmonizar categorias, datas, reembolsos e regras de cada Casa.
+da Câmara. A API administrativa pública, sem autenticação, retorna CSV anual
+no endpoint `/api/v1/senadores/despesas_ceaps/{ano}/csv`. Em uma verificação,
+houve respostas com registros para 2008, 2010, 2015, 2020, 2024 e 2026; 2007
+retornou 404. Isso não substitui um inventário de todos os anos, e o exercício
+corrente deve ser tratado como parcial.
+
+O esquema consultado inclui ID da despesa, código do senador, ano/mês, tipo
+de documento e despesa, data e `VALOR_REEMBOLSADO`. Há também nome do senador,
+CPF/CNPJ e nome de fornecedor, número de documento e detalhamento. O leitor
+do projeto seleciona apenas campos necessários à análise, excluindo os dados
+de fornecedor, documentos e nomes; os CSVs brutos continuam locais e
+ignorados pelo Git. O código do senador, não o nome, é a dimensão de vínculo.
+
+O endpoint não expõe colunas explícitas de glosa, restituição ou cancelamento.
+Não subtrair valores nem inferir cancelamentos com base apenas no tipo de
+documento. A auditoria identifica IDs duplicados, campos ausentes e valores
+negativos para investigação. A estrutura das colunas foi estável nos anos
+amostrados, mas em 2008 tipo de documento e data estavam vazios em todos os
+registros consultados; também foram encontrados valores ausentes em tipo de
+despesa em 2024 e 2026. A cobertura e qualidade devem ser avaliadas por ano,
+sem preencher lacunas automaticamente.
 
 ## 4. Detalhamento federal: Portal da Transparência
 

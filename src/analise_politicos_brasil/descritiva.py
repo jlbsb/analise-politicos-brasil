@@ -35,6 +35,24 @@ CEAP_GROUP_COLUMNS = {
     "numAno",
     "numMes",
 }
+CEAPS_COLUMNS = [
+    "ID",
+    "ANO",
+    "MÊS",
+    "COD_SENADOR",
+    "TIPO_DOCUMENTO",
+    "TIPO_DESPESA",
+    "DATA",
+    "VALOR_REEMBOLSADO",
+]
+CEAPS_GROUP_COLUMNS = {
+    "ANO",
+    "MÊS",
+    "COD_SENADOR",
+    "TIPO_DOCUMENTO",
+    "TIPO_DESPESA",
+    "DATA",
+}
 RREO_EXECUTION_COLUMNS = {
     "DESPESAS EMPENHADAS ATÉ O BIMESTRE (b)",
     "DESPESAS LIQUIDADAS ATÉ O BIMESTRE (d)",
@@ -70,6 +88,132 @@ def read_ceap_archive(path: Path) -> pd.DataFrame:
     return _parse_money_columns(data, CEAP_MONEY_COLUMNS)
 
 
+def _parse_ceaps_amount(data: pd.DataFrame) -> pd.DataFrame:
+    result = data.copy()
+    if "VALOR_REEMBOLSADO" not in result.columns:
+        raise ValueError("Coluna monetária obrigatória ausente: VALOR_REEMBOLSADO")
+
+    if pd.api.types.is_numeric_dtype(result["VALOR_REEMBOLSADO"]):
+        result["VALOR_REEMBOLSADO"] = pd.to_numeric(
+            result["VALOR_REEMBOLSADO"], errors="raise"
+        )
+        return result
+
+    source = result["VALOR_REEMBOLSADO"].astype("string").str.strip().fillna("")
+    valid_format = source.str.fullmatch(
+        r"[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?"
+    )
+    invalid = source.ne("") & ~valid_format.fillna(False)
+    if invalid.any():
+        examples = source[invalid].drop_duplicates().head(3).tolist()
+        raise ValueError(f"Valores monetários inválidos em VALOR_REEMBOLSADO: {examples}")
+
+    normalized = source.str.replace(".", "", regex=False).str.replace(
+        ",", ".", regex=False
+    )
+    result["VALOR_REEMBOLSADO"] = pd.to_numeric(
+        normalized.mask(source.eq("")), errors="coerce"
+    )
+    return result
+
+
+def read_ceaps_csv(path: Path) -> pd.DataFrame:
+    """Lê a CEAPS sem carregar fornecedor, CPF/CNPJ ou número de documento."""
+    header = pd.read_csv(path, sep=";", encoding="utf-8-sig", nrows=0)
+    missing_columns = set(CEAPS_COLUMNS) - set(header.columns)
+    if missing_columns:
+        raise ValueError(f"Colunas CEAPS ausentes: {sorted(missing_columns)}")
+
+    data = pd.read_csv(
+        path,
+        sep=";",
+        encoding="utf-8-sig",
+        dtype="string",
+        keep_default_na=False,
+        usecols=CEAPS_COLUMNS,
+    )
+    data = _parse_ceaps_amount(data)
+    for column in ("ANO", "MÊS"):
+        source = data[column].astype("string").str.strip()
+        valid_integer = source.str.fullmatch(r"\d+")
+        invalid = source.ne("") & ~valid_integer.fillna(False)
+        if invalid.any():
+            examples = source[invalid].drop_duplicates().head(3).tolist()
+            raise ValueError(f"Valores inválidos em {column}: {examples}")
+        data[column] = pd.to_numeric(source.mask(source.eq(""))).astype("Int64")
+
+    invalid_month = data["MÊS"].notna() & ~data["MÊS"].between(1, 12)
+    if invalid_month.any():
+        examples = data.loc[invalid_month, "MÊS"].drop_duplicates().head(3).tolist()
+        raise ValueError(f"Meses inválidos na CEAPS: {examples}")
+    return data
+
+
+def audit_ceaps(data: pd.DataFrame) -> dict[str, int | float]:
+    """Audita campos e IDs da CEAPS sem inferir glosas ou restituições."""
+    missing_columns = set(CEAPS_COLUMNS) - set(data.columns)
+    if missing_columns:
+        raise ValueError(f"Colunas CEAPS ausentes: {sorted(missing_columns)}")
+
+    parsed = _parse_ceaps_amount(data)
+    record_id = data["ID"].astype("string").str.strip()
+    senator_id = data["COD_SENADOR"].astype("string").str.strip()
+    nonempty_ids = record_id[record_id.notna() & record_id.ne("")]
+
+    def missing_text_count(column: str) -> int:
+        values = data[column].astype("string").str.strip()
+        return int((values.isna() | values.eq("")).sum())
+
+    return {
+        "registros": len(data),
+        "sem_identificador_despesa": int(
+            (record_id.isna() | record_id.eq("")).sum()
+        ),
+        "sem_identificador_senador": int(
+            (senator_id.isna() | senator_id.eq("")).sum()
+        ),
+        "sem_tipo_documento": missing_text_count("TIPO_DOCUMENTO"),
+        "sem_data": missing_text_count("DATA"),
+        "sem_tipo_despesa": missing_text_count("TIPO_DESPESA"),
+        "sem_ano": missing_text_count("ANO"),
+        "sem_mes": missing_text_count("MÊS"),
+        "sem_valor_reembolsado": int(parsed["VALOR_REEMBOLSADO"].isna().sum()),
+        "registros_com_id_duplicado": int(nonempty_ids.duplicated(keep=False).sum()),
+        "registros_com_valor_negativo": int(parsed["VALOR_REEMBOLSADO"].lt(0).sum()),
+        "total_reembolsado_reportado": float(
+            round(parsed["VALOR_REEMBOLSADO"].sum(min_count=1), 2)
+        ),
+    }
+
+
+def summarize_ceaps(
+    data: pd.DataFrame, by: Sequence[str] = ("ANO", "MÊS")
+) -> pd.DataFrame:
+    """Resume reembolsos CEAPS reportados sem misturá-los à CEAP da Câmara."""
+    if not by:
+        raise ValueError("Informe ao menos uma dimensão para agrupar a CEAPS.")
+    if len(set(by)) != len(by):
+        raise ValueError("As dimensões de agrupamento não podem se repetir.")
+    unsupported = set(by) - CEAPS_GROUP_COLUMNS
+    if unsupported:
+        raise ValueError(f"Dimensão CEAPS não permitida: {sorted(unsupported)}")
+    missing = (set(by) | {"VALOR_REEMBOLSADO"}) - set(data.columns)
+    if missing:
+        raise ValueError(f"Colunas CEAPS ausentes: {sorted(missing)}")
+
+    return (
+        data.groupby(list(by), dropna=False, observed=True)
+        .agg(
+            quantidade_registros=("VALOR_REEMBOLSADO", "size"),
+            total_reembolsado_reportado=(
+                "VALOR_REEMBOLSADO",
+                lambda values: round(float(values.sum(min_count=1)), 2),
+            ),
+        )
+        .reset_index()
+    )
+
+
 def audit_ceap(data: pd.DataFrame) -> dict[str, int]:
     """Conta ausências e divergências da identidade monetária documentada."""
     required = {"ideCadastro", *CEAP_MONEY_COLUMNS}
@@ -92,6 +236,9 @@ def audit_ceap(data: pd.DataFrame) -> dict[str, int]:
         "registros": len(data),
         "sem_identificador_parlamentar": int(
             (identity.isna() | identity.str.strip().eq("")).sum()
+        ),
+        "registros_com_vlrLiquido_negativo": int(
+            parsed["vlrLiquido"].lt(0).sum()
         ),
         **{
             f"sem_{column}": int(parsed[column].isna().sum())

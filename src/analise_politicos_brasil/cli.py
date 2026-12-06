@@ -7,11 +7,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from analise_politicos_brasil.coleta import download_camara_ceap, fetch_siconfi_rreo
+from analise_politicos_brasil.coleta import (
+    download_camara_ceap,
+    download_senado_ceaps,
+    fetch_siconfi_rreo,
+)
 from analise_politicos_brasil.descritiva import (
     audit_ceap,
+    audit_ceaps,
     read_ceap_archive,
+    read_ceaps_csv,
     summarize_ceap,
+    summarize_ceaps,
     summarize_rreo_execution,
 )
 
@@ -37,6 +44,11 @@ def main() -> None:
     ceap = commands.add_parser("camara-ceap", help="Baixa o CSV anual da CEAP.")
     ceap.add_argument("--year", type=int, required=True, help="Ano do arquivo.")
 
+    ceaps = commands.add_parser(
+        "senado-ceaps", help="Baixa o CSV anual da CEAPS do Senado."
+    )
+    ceaps.add_argument("--year", type=int, required=True, help="Ano do arquivo.")
+
     ceap_summary = commands.add_parser(
         "resumo-ceap", help="Gera um resumo agregado de arquivo CEAP local."
     )
@@ -44,6 +56,17 @@ def main() -> None:
     ceap_summary.add_argument(
         "--by",
         default="numAno,numMes",
+        help="Colunas de agrupamento separadas por vírgula.",
+    )
+
+    ceaps_summary = commands.add_parser(
+        "resumo-senado-ceaps",
+        help="Audita e resume um arquivo CEAPS local sem dados de fornecedores.",
+    )
+    ceaps_summary.add_argument("--year", type=int, required=True, help="Ano do arquivo.")
+    ceaps_summary.add_argument(
+        "--by",
+        default="ANO,MÊS",
         help="Colunas de agrupamento separadas por vírgula.",
     )
 
@@ -71,6 +94,9 @@ def main() -> None:
     elif args.command == "camara-ceap":
         output_path = download_camara_ceap(args.year, RAW_DATA_DIR / "camara")
         print(f"Arquivo salvo em {output_path}")
+    elif args.command == "senado-ceaps":
+        output_path = download_senado_ceaps(args.year, RAW_DATA_DIR / "senado")
+        print(f"Arquivo salvo em {output_path}")
     elif args.command == "resumo-ceap":
         source_path = RAW_DATA_DIR / "camara" / f"ceap_{args.year}.csv.zip"
         data = read_ceap_archive(source_path)
@@ -80,6 +106,17 @@ def main() -> None:
         output_dir = PROJECT_ROOT / "data" / "processed" / "camara"
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"ceap_{args.year}_resumo.csv"
+        summary.to_csv(output_path, index=False, encoding="utf-8-sig")
+        print(f"{len(summary)} grupos salvos em {output_path}")
+    elif args.command == "resumo-senado-ceaps":
+        source_path = RAW_DATA_DIR / "senado" / f"ceaps_{args.year}.csv"
+        data = read_ceaps_csv(source_path)
+        print(f"Auditoria CEAPS: {audit_ceaps(data)}")
+        dimensions = tuple(column.strip() for column in args.by.split(","))
+        summary = summarize_ceaps(data, by=dimensions)
+        output_dir = PROJECT_ROOT / "data" / "processed" / "senado"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / f"ceaps_{args.year}_resumo.csv"
         summary.to_csv(output_path, index=False, encoding="utf-8-sig")
         print(f"{len(summary)} grupos salvos em {output_path}")
     elif args.command == "resumo-siconfi-rreo":
