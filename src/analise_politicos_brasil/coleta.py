@@ -12,6 +12,7 @@ import pandas as pd
 import requests
 
 SICONFI_BASE_URL = "https://apidatalake.tesouro.gov.br/ords/cdwhprd/siconfi/tt"
+SICONFI_ENTES_URL = f"{SICONFI_BASE_URL}/entes"
 CEAP_CSV_ZIP_URL = "https://www.camara.leg.br/cotas/Ano-{year}.csv.zip"
 SENADO_CEAPS_CSV_URL = (
     "https://adm.senado.gov.br/adm-dadosabertos/"
@@ -48,28 +49,12 @@ def _validate_siconfi_page(payload: Any) -> tuple[list[dict[str, Any]], bool, in
     return items, payload["hasMore"], offset, limit
 
 
-def fetch_siconfi_rreo(
-    entity_id: int,
-    year: int,
-    period: int = 6,
+def _fetch_siconfi_pages(
+    url: str,
+    params: dict[str, Any],
     *,
     session: requests.Session | None = None,
 ) -> pd.DataFrame:
-    """Obtém o Anexo 02 do RREO para um ente e bimestre, seguindo a paginação."""
-    if entity_id <= 0:
-        raise ValueError("O código IBGE do ente deve ser positivo.")
-    if year < 2000:
-        raise ValueError("O exercício informado não é válido.")
-    if period not in range(1, 7):
-        raise ValueError("O bimestre deve estar entre 1 e 6.")
-
-    params = {
-        "an_exercicio": year,
-        "nr_periodo": period,
-        "co_tipo_demonstrativo": "RREO",
-        "no_anexo": "RREO-Anexo 02",
-        "id_ente": entity_id,
-    }
     rows: list[dict[str, Any]] = []
     own_session = session is None
     client = session or requests.Session()
@@ -78,7 +63,7 @@ def fetch_siconfi_rreo(
     try:
         while True:
             response = client.get(
-                f"{SICONFI_BASE_URL}/rreo",
+                url,
                 params={**params, "limit": SICONFI_PAGE_SIZE, "offset": offset},
                 timeout=60,
             )
@@ -101,6 +86,43 @@ def fetch_siconfi_rreo(
             client.close()
 
     return pd.DataFrame.from_records(rows)
+
+
+def fetch_siconfi_entes(
+    *,
+    session: requests.Session | None = None,
+) -> pd.DataFrame:
+    """Obtém o catálogo paginado de entes retornado pelo SICONFI.
+
+    O código IBGE é a chave de vínculo; nomes são mantidos apenas como rótulos.
+    O exercício efetivo vem na coluna ``exercicio`` da própria resposta da API.
+    """
+    return _fetch_siconfi_pages(SICONFI_ENTES_URL, {}, session=session)
+
+
+def fetch_siconfi_rreo(
+    entity_id: int,
+    year: int,
+    period: int = 6,
+    *,
+    session: requests.Session | None = None,
+) -> pd.DataFrame:
+    """Obtém o Anexo 02 do RREO para um ente e bimestre, seguindo a paginação."""
+    if entity_id <= 0:
+        raise ValueError("O código IBGE do ente deve ser positivo.")
+    if year < 2000:
+        raise ValueError("O exercício informado não é válido.")
+    if period not in range(1, 7):
+        raise ValueError("O bimestre deve estar entre 1 e 6.")
+
+    params = {
+        "an_exercicio": year,
+        "nr_periodo": period,
+        "co_tipo_demonstrativo": "RREO",
+        "no_anexo": "RREO-Anexo 02",
+        "id_ente": entity_id,
+    }
+    return _fetch_siconfi_pages(f"{SICONFI_BASE_URL}/rreo", params, session=session)
 
 
 def download_camara_ceap(year: int, output_dir: Path) -> Path:

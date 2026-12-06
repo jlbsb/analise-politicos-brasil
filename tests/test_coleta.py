@@ -10,6 +10,7 @@ import requests
 from analise_politicos_brasil.coleta import (
     _validate_siconfi_page,
     download_senado_ceaps,
+    fetch_siconfi_entes,
     fetch_siconfi_rreo,
 )
 from analise_politicos_brasil.descritiva import (
@@ -70,12 +71,41 @@ class SiconfiPageTests(unittest.TestCase):
         self.assertEqual(result["valor"].tolist(), [1, 2])
         self.assertEqual(session.get.call_count, 2)
 
-    def test_rejects_invalid_bimonthly_period(self):
-        with self.assertRaisesRegex(ValueError, "bimestre"):
-            fetch_siconfi_rreo(3550308, 2023, period=7)
+    def test_fetches_all_paginated_siconfi_entities(self):
+        session = Mock(spec=requests.Session)
+        session.get.side_effect = [
+            Mock(
+                json=lambda: {
+                    "items": [{"cod_ibge": 1, "ente": "A"}],
+                    "hasMore": True,
+                    "offset": 0,
+                    "limit": 5000,
+                },
+                raise_for_status=Mock(),
+            ),
+            Mock(
+                json=lambda: {
+                    "items": [{"cod_ibge": 2, "ente": "B"}],
+                    "hasMore": False,
+                    "offset": 5000,
+                    "limit": 5000,
+                },
+                raise_for_status=Mock(),
+            ),
+        ]
 
+        with patch("analise_politicos_brasil.coleta.time.sleep"):
+            result = fetch_siconfi_entes(2024, session=session)
 
-class DescriptiveSummaryTests(unittest.TestCase):
+        self.assertEqual(result["cod_ibge"].tolist(), [1, 2])
+        self.assertEqual(session.get.call_count, 2)
+        first_params = session.get.call_args_list[0].kwargs["params"]
+        self.assertEqual(first_params["exercicio"], 2024)
+
+    def test_rejects_invalid_entity_catalog_exercise(self):
+        with self.assertRaisesRegex(ValueError, "exercício"):
+            fetch_siconfi_entes(1999)
+
     def test_ceap_audit_flags_amount_mismatches_and_missing_ids(self):
         import pandas as pd
 

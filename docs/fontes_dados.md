@@ -24,6 +24,22 @@ mas a análise deve validar entrega, retificações e cobertura de cada ente. A
 API retorna JSON paginado, com até 5.000 registros por página, e sua
 documentação recomenda **no máximo uma requisição por segundo**. A coleta
 nacional precisa ser agendada e retomável; não disparar chamadas paralelas.
+A primeira etapa operacional é salvar o catálogo paginado de entes:
+
+```powershell
+python -m analise_politicos_brasil.cli siconfi-entes
+```
+
+Esse catálogo é a dimensão de referência da coleta nacional. O código IBGE é a
+chave de vínculo; nome, UF, esfera e população são atributos descritivos que
+precisam ser preservados junto do exercício retornado pela API. A consulta
+realizada em 6 de dezembro de 2026 retornou 5.598 entes com `exercicio=2026`.
+Isso não comprova entrega de RREO para todos os anos ou todos os entes.
+
+A ingestão do RREO será feita depois por combinações ente/ano/bimestre, com
+estado de execução e falhas por combinação, para que a ausência de uma entrega
+não seja confundida com zero.
+
 Em uma sondagem do município de São Paulo, foram encontrados registros de
 2015, 2016 e 2025, mas não nos exercícios 2000, 2005, 2010, 2013 e 2014.
 Isso não define o primeiro ano nacional: a cobertura efetiva deve ser

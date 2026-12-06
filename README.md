@@ -46,8 +46,24 @@ python -m pip install -e .
 
 ## Coleta inicial
 
-Baixe o RREO do 6º bimestre (fechamento anual) para um ente. O exemplo usa São
-Paulo (código IBGE 3550308) e o Anexo 02, que detalha despesas:
+Baixe o catálogo nacional de entes do SICONFI. Ele será a dimensão de
+referência para a coleta de todos os municípios, estados, Distrito Federal e
+União, usando o código IBGE como identificador:
+
+```powershell
+python -m analise_politicos_brasil.cli siconfi-entes
+```
+
+O catálogo retornado pela API inclui o exercício na própria coluna
+`exercicio`; em 6 de dezembro de 2026, a consulta retornou 5.598 entes com
+`exercicio=2026`. Isso é um catálogo de referência atual, não uma prova de que
+cada ente entregou RREO em todos os anos.
+retomável e respeitará o limite da API; por isso, não deve ser executada em
+paralelo nem tratada como uma única chamada instantânea.
+
+Para testar um ente individual, baixe o RREO do 6º bimestre (fechamento anual).
+O exemplo usa São Paulo (código IBGE 3550308) e o Anexo 02, que detalha
+despesas:
 
 ```powershell
 python -m analise_politicos_brasil.cli siconfi-rreo --entity 3550308 --year 2023 --period 6

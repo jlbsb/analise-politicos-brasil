@@ -10,6 +10,7 @@ import pandas as pd
 from analise_politicos_brasil.coleta import (
     download_camara_ceap,
     download_senado_ceaps,
+    fetch_siconfi_entes,
     fetch_siconfi_rreo,
 )
 from analise_politicos_brasil.descritiva import (
@@ -39,6 +40,10 @@ def main() -> None:
         default=6,
         choices=range(1, 7),
         help="Bimestre (1 a 6); o 6º é o fechamento anual.",
+    )
+
+    entities = commands.add_parser(
+        "siconfi-entes", help="Baixa o catálogo paginado de entes do SICONFI."
     )
 
     ceap = commands.add_parser("camara-ceap", help="Baixa o CSV anual da CEAP.")
@@ -91,6 +96,15 @@ def main() -> None:
         )
         data.to_csv(output_path, index=False, encoding="utf-8-sig")
         print(f"{len(data)} registros salvos em {output_path}")
+    elif args.command == "siconfi-entes":
+        data = fetch_siconfi_entes()
+        output_dir = RAW_DATA_DIR / "siconfi"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        exercise_values = data.get("exercicio", pd.Series(dtype="Int64")).dropna().unique()
+        suffix = str(exercise_values[0]) if len(exercise_values) == 1 else "catalogo"
+        output_path = output_dir / f"entes_{suffix}.csv"
+        data.to_csv(output_path, index=False, encoding="utf-8-sig")
+        print(f"{len(data)} entes salvos em {output_path}")
     elif args.command == "camara-ceap":
         output_path = download_camara_ceap(args.year, RAW_DATA_DIR / "camara")
         print(f"Arquivo salvo em {output_path}")
